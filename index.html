@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Speed FMC Trainer</title>
+<style>
+  :root{
+    --bg: #14161a;
+    --panel: #1c1f25;
+    --line: #2b2f38;
+    --ink: #e7e9ee;
+    --dim: #8b909c;
+    --accent: #5fb3a3;
+    --bad: #d9705f;
+    --mono: "SF Mono", "Menlo", "Consolas", monospace;
+    --serif: "Iowan Old Style", "Georgia", serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family: var(--serif);
+    min-height:100vh;
+  }
+  header{
+    padding: 28px 24px 18px; border-bottom:1px solid var(--line);
+    display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  }
+  header h1{ font-size:22px; font-weight:600; margin:0; letter-spacing:0.2px;}
+  header .tagline{ color:var(--dim); font-size:14px; }
+  main{ max-width: 820px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  .card{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px 22px; margin-bottom:20px; }
+
+  .timer-row{ display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;}
+  .timer{ font-family:var(--mono); font-size:52px; font-variant-numeric: tabular-nums; }
+  .timer.running{ color: var(--accent); }
+  button{
+    font-family: var(--serif); font-size:15px; padding:10px 18px; border-radius:7px;
+    border:1px solid var(--line); background:#242832; color:var(--ink); cursor:pointer;
+  }
+  button.primary{ background:var(--accent); color:#0d1210; border-color:var(--accent); font-weight:600;}
+  button:disabled{ opacity:0.4; cursor:default;}
+  button:hover:not(:disabled){ filter:brightness(1.1); }
+
+  .scramble{
+    font-family: var(--mono); font-size:18px; line-height:1.7; color:var(--ink);
+    padding:16px; background:#111318; border:1px solid var(--line); border-radius:8px;
+    margin-top:16px; word-spacing:2px; letter-spacing:0.3px;
+  }
+  .scramble .wrap{ color: var(--dim); }
+  .placeholder{ color:var(--dim); font-style:italic; }
+
+  label{ display:block; font-size:13px; color:var(--dim); margin-bottom:6px; }
+  textarea{
+    width:100%; font-family:var(--mono); font-size:15px; background:#111318; color:var(--ink);
+    border:1px solid var(--line); border-radius:8px; padding:12px; resize:vertical; min-height:90px;
+  }
+  .solution-row{ margin-top:18px; }
+  .actions{ margin-top:12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
+
+  .result{ margin-top:14px; padding:14px 16px; border-radius:8px; font-size:15px; }
+  .result.ok{ background:rgba(95,179,163,0.12); border:1px solid var(--accent); }
+  .result.bad{ background:rgba(217,112,95,0.12); border:1px solid var(--bad); }
+  .result .score{ font-family:var(--mono); font-size:20px; margin-top:6px; }
+
+  table{ width:100%; border-collapse:collapse; font-size:14px; }
+  th,td{ text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); }
+  th{ color:var(--dim); font-weight:500; font-size:12px; }
+  td.mono{ font-family:var(--mono); font-size:13px; }
+  td.scramble-cell{ max-width:280px; overflow-wrap:anywhere; color:var(--dim); }
+  .empty-hist{ color:var(--dim); font-style:italic; padding:12px 4px; }
+  .hist-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;}
+  .hist-head h2{ font-size:16px; margin:0; }
+  .clear-btn{ font-size:13px; padding:6px 12px; color:var(--bad); border-color:var(--bad); background:transparent;}
+
+  .rules{ font-size:14px; color:var(--dim); line-height:1.6; }
+  .rules b{ color:var(--ink); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Speed FMC Trainer</h1>
+    <div class="tagline">Timed fewest-moves practice — solve, submit, get scored.</div>
+  </div>
+</header>
+
+<main>
+
+  <div class="card">
+    <div class="timer-row">
+      <div id="timer" class="timer">0:00</div>
+      <button id="startBtn" class="primary">Start scramble</button>
+    </div>
+
+    <div id="scrambleBox" class="scramble">
+      <span class="placeholder">Press "Start scramble" to begin.</span>
+    </div>
+
+    <div class="solution-row">
+      <label for="solutionInput">Your solution (WCA notation, space separated — e.g. R U R' U' Rw2 M2 x2)</label>
+      <textarea id="solutionInput" placeholder="Enter your solve here once you're ready to submit..." disabled></textarea>
+      <div class="actions">
+        <button id="stopBtn" disabled>Stop timer</button>
+        <button id="verifyBtn" class="primary" disabled>Verify &amp; submit</button>
+      </div>
+    </div>
+
+    <div id="resultBox"></div>
+  </div>
+
+  <div class="card">
+    <div class="hist-head">
+      <h2>History</h2>
+      <button id="clearBtn" class="clear-btn">Clear all</button>
+    </div>
+    <div id="historyBox"></div>
+  </div>
+
+  <div class="card rules">
+    <b>Scoring:</b> score = time in minutes (fractional, not rounded) + move count. Lower is better.<br>
+    <b>Move counting</b> follows WCA FMC rules: face turns and wide turns (U, R2, Rw', etc.) count as 1 move each; slice moves (M, E, S) count as 2; cube rotations (x, y, z) don't count.<br>
+    <b>Scrambles</b> are wrapped as <span style="font-family:var(--mono)">R' U' F &lt;scramble&gt; F' U R</span> per your convention. Everything is saved locally in this browser — nothing leaves your device.
+  </div>
+
+</main>
+
+<script>
+/* ---------- cube engine ---------- */
+function faceOfNormal(n){
+  if(n[0]===1) return 'R';
+  if(n[0]===-1) return 'L';
+  if(n[1]===1) return 'U';
+  if(n[1]===-1) return 'D';
+  if(n[2]===1) return 'F';
+  if(n[2]===-1) return 'B';
+}
+function solvedCube(){
+  const stickers = [];
+  const vals = [-1,0,1];
+  for(const x of vals) for(const y of vals) for(const z of vals){
+    if(x===0&&y===0&&z===0) continue;
+    const p=[x,y,z];
+    const axes = [[0,x],[1,y],[2,z]];
+    for(const [axIdx,val] of axes){
+      if(Math.abs(val)===1){
+        const n=[0,0,0]; n[axIdx]=val;
+        stickers.push({p:[...p], n:[...n], c:faceOfNormal(n)});
+      }
+    }
+  }
+  return stickers;
+}
+function rot(v, axis, angle){
+  let [x,y,z]=v;
+  if(axis==='x'){ return angle===90 ? [x,-z,y] : [x,z,-y]; }
+  else if(axis==='y'){ return angle===90 ? [z,y,-x] : [-z,y,x]; }
+  else { return angle===90 ? [-y,x,z] : [y,-x,z]; }
+}
+const AXIS_IDX = {x:0,y:1,z:2};
+function applyMove(stickers, axis, layers, angle){
+  const ai = AXIS_IDX[axis];
+  for(const s of stickers){
+    if(layers.includes(s.p[ai])){ s.p = rot(s.p, axis, angle); s.n = rot(s.n, axis, angle); }
+  }
+}
+const MOVES = {
+  U:{axis:'y',layers:[1],angle:-90}, D:{axis:'y',layers:[-1],angle:90},
+  R:{axis:'x',layers:[1],angle:-90}, L:{axis:'x',layers:[-1],angle:90},
+  F:{axis:'z',layers:[1],angle:-90}, B:{axis:'z',layers:[-1],angle:90},
+  M:{axis:'x',layers:[0],angle:90}, E:{axis:'y',layers:[0],angle:90}, S:{axis:'z',layers:[0],angle:-90},
+  Uw:{axis:'y',layers:[1,0],angle:-90}, Dw:{axis:'y',layers:[-1,0],angle:90},
+  Rw:{axis:'x',layers:[1,0],angle:-90}, Lw:{axis:'x',layers:[-1,0],angle:90},
+  Fw:{axis:'z',layers:[1,0],angle:-90}, Bw:{axis:'z',layers:[-1,0],angle:90},
+  x:{axis:'x',layers:[-1,0,1],angle:-90}, y:{axis:'y',layers:[-1,0,1],angle:-90}, z:{axis:'z',layers:[-1,0,1],angle:-90},
+};
+function parseToken(tok){
+  const m = tok.match(/^([UDLRFB]w|[UDLRFBudlrfbxyzMES])(2|')?$/);
+  if(!m) return null;
+  let base = m[1]; let mod = m[2]||'';
+  if(/^[udlrfb]$/.test(base)) base = base.toUpperCase()+'w';
+  return {base, mod, raw: tok};
+}
+function expandMove(base, mod){
+  const def = MOVES[base]; if(!def) return null;
+  let angle = def.angle; let reps = 1;
+  if(mod==="'") angle = -angle;
+  if(mod==='2') reps = 2;
+  return {axis:def.axis, layers:def.layers, angle, reps};
+}
+function applyAlg(stickers, algString){
+  const toks = algString.trim().split(/\s+/).filter(Boolean);
+  for(const t of toks){
+    const parsed = parseToken(t);
+    if(!parsed) throw new Error('Unrecognized move: "'+t+'"');
+    const ex = expandMove(parsed.base, parsed.mod);
+    if(!ex) throw new Error('Unrecognized move: "'+t+'"');
+    for(let i=0;i<ex.reps;i++) applyMove(stickers, ex.axis, ex.layers, ex.angle);
+  }
+}
+function isSolved(stickers){
+  const faces = {U:[],D:[],L:[],R:[],F:[],B:[]};
+  for(const s of stickers){ faces[faceOfNormal(s.n)].push(s.c); }
+  for(const f in faces){ if(new Set(faces[f]).size!==1) return false; }
+  return true;
+}
+function countMoves(algString){
+  const toks = algString.trim().split(/\s+/).filter(Boolean);
+  let count = 0;
+  for(const t of toks){
+    const parsed = parseToken(t);
+    if(!parsed) throw new Error('Unrecognized move: "'+t+'"');
+    if(parsed.base==='x'||parsed.base==='y'||parsed.base==='z') continue;
+    if(parsed.base==='M'||parsed.base==='E'||parsed.base==='S'){ count+=2; continue; }
+    count+=1;
+  }
+  return count;
+}
+const FACES = ['U','D','L','R','F','B'];
+const AXIS_OF = {U:'y',D:'y',L:'x',R:'x',F:'z',B:'z'};
+const MODS = ['', "'", '2'];
+function randScramble(len){
+  const seq = []; let lastAxis=null, lastFace=null;
+  for(let i=0;i<len;i++){
+    let face;
+    do { face = FACES[Math.floor(Math.random()*6)]; }
+    while(face===lastFace || AXIS_OF[face]===lastAxis);
+    lastFace = face; lastAxis = AXIS_OF[face];
+    seq.push(face + MODS[Math.floor(Math.random()*3)]);
+  }
+  return seq.join(' ');
+}
+
+/* ---------- app state ---------- */
+const STORAGE_KEY = 'speedfmc_history_v1';
+let currentScramble = null; // full string incl wrapper, as applied to the cube
+let timerStart = null;
+let timerInterval = null;
+let phase = 'idle'; // idle -> running -> stopped(entering solution) -> idle
+
+const timerEl = document.getElementById('timer');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const verifyBtn = document.getElementById('verifyBtn');
+const scrambleBox = document.getElementById('scrambleBox');
+const solutionInput = document.getElementById('solutionInput');
+const resultBox = document.getElementById('resultBox');
+const historyBox = document.getElementById('historyBox');
+const clearBtn = document.getElementById('clearBtn');
+
+function loadHistory(){
+  try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }catch(e){ return []; }
+}
+function saveHistory(hist){ localStorage.setItem(STORAGE_KEY, JSON.stringify(hist)); }
+
+function formatTime(ms){
+  const totalSec = ms/1000;
+  const m = Math.floor(totalSec/60);
+  const s = (totalSec - m*60);
+  return m + ':' + s.toFixed(2).padStart(5,'0');
+}
+
+function tick(){
+  const elapsed = Date.now() - timerStart;
+  timerEl.textContent = formatTime(elapsed);
+}
+
+function startScramble(){
+  const inner = randScramble(25);
+  currentScramble = "R' U' F " + inner + " F' U R";
+  scrambleBox.innerHTML =
+    '<span class="wrap">R\' U\' F</span> ' + inner + ' <span class="wrap">F\' U R</span>';
+  resultBox.innerHTML = '';
+  solutionInput.value = '';
+  solutionInput.disabled = false;
+  verifyBtn.disabled = false;
+  stopBtn.disabled = false;
+  startBtn.disabled = true;
+  phase = 'running';
+  timerStart = Date.now();
+  timerEl.classList.add('running');
+  timerInterval = setInterval(tick, 47);
+}
+
+function stopTimer(){
+  if(phase !== 'running') return;
+  clearInterval(timerInterval);
+  timerEl.classList.remove('running');
+  phase = 'stopped';
+  stopBtn.disabled = true;
+  solutionInput.focus();
+  return Date.now() - timerStart;
+}
+
+function resetForNext(){
+  phase = 'idle';
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  verifyBtn.disabled = true;
+  solutionInput.disabled = true;
+}
+
+function verifySolution(){
+  const elapsedMs = phase==='running' ? stopTimer() : (Date.now() - timerStart);
+  const solutionRaw = solutionInput.value.trim();
+  if(!solutionRaw){
+    showResult(false, 'Enter a solution before submitting.');
+    return;
+  }
+  let moveCount;
+  try{
+    moveCount = countMoves(solutionRaw);
+  }catch(err){
+    showResult(false, err.message);
+    return;
+  }
+  const cube = solvedCube();
+  try{
+    applyAlg(cube, currentScramble);
+    applyAlg(cube, solutionRaw);
+  }catch(err){
+    showResult(false, err.message);
+    return;
+  }
+  const solved = isSolved(cube);
+  const minutes = elapsedMs / 60000;
+  const score = minutes + moveCount;
+
+  const entry = {
+    date: new Date().toISOString(),
+    scramble: currentScramble,
+    solution: solutionRaw,
+    timeMs: elapsedMs,
+    moves: moveCount,
+    solved,
+    score: solved ? score : null,
+  };
+  const hist = loadHistory();
+  hist.unshift(entry);
+  saveHistory(hist);
+  renderHistory();
+
+  if(solved){
+    showResult(true,
+      'Solved! ' + formatTime(elapsedMs) + ' + ' + moveCount + ' moves = <span class="score">score ' + score.toFixed(2) + '</span>');
+  } else {
+    showResult(false, 'Not solved — the applied moves don\u2019t return the cube to a solved state. Time and attempt were still logged below.');
+  }
+  resetForNext();
+}
+
+function showResult(ok, html){
+  resultBox.innerHTML = '<div class="result ' + (ok?'ok':'bad') + '">' + html + '</div>';
+}
+
+function renderHistory(){
+  const hist = loadHistory();
+  if(hist.length===0){
+    historyBox.innerHTML = '<div class="empty-hist">No attempts yet — your solves will be saved here, even after closing the tab.</div>';
+    return;
+  }
+  let rows = hist.map(h => {
+    const d = new Date(h.date);
+    const dateStr = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    return '<tr>' +
+      '<td>' + dateStr + '</td>' +
+      '<td class="mono">' + formatTime(h.timeMs) + '</td>' +
+      '<td class="mono">' + h.moves + '</td>' +
+      '<td class="mono">' + (h.solved ? h.score.toFixed(2) : '\u2014') + '</td>' +
+      '<td>' + (h.solved ? 'Solved' : 'DNF') + '</td>' +
+      '<td class="scramble-cell mono">' + h.scramble + '</td>' +
+    '</tr>';
+  }).join('');
+  historyBox.innerHTML =
+    '<table><thead><tr><th>Date</th><th>Time</th><th>Moves</th><th>Score</th><th>Result</th><th>Scramble</th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table>';
+}
+
+startBtn.addEventListener('click', startScramble);
+stopBtn.addEventListener('click', stopTimer);
+verifyBtn.addEventListener('click', verifySolution);
+clearBtn.addEventListener('click', () => {
+  if(confirm('Clear all saved history? This cannot be undone.')){
+    localStorage.removeItem(STORAGE_KEY);
+    renderHistory();
+  }
+});
+
+renderHistory();
+</script>
+
+</body>
+</html>
