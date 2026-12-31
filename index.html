@@ -87,6 +87,15 @@
   .attempt-actions .del{ color:var(--bad); border-color:var(--bad); background:transparent; }
   .attempt-actions .del.armed{ background:var(--bad); color:#1a0d0a; }
 
+  .stats-table{ width:100%; border-collapse:collapse; }
+  .stats-table th, .stats-table td{ text-align:left; padding:8px 10px 8px 0; border-bottom:1px solid var(--line); }
+  .stats-table th{ font-size:12px; font-weight:400; color:var(--dim); }
+  .stats-table tbody tr:last-child td{ border-bottom:none; }
+  .stats-table td.num{ font-family:var(--mono); font-size:15px; }
+  .stats-table td.na{ color:var(--dim); }
+  .stats-table td.dnf{ color:var(--bad); }
+  .stats-note{ font-size:12px; color:var(--dim); margin-top:10px; }
+
   .rules{ font-size:14px; color:var(--dim); line-height:1.6; }
   .rules b{ color:var(--ink); }
 </style>
@@ -125,6 +134,11 @@
   </div>
 
   <div class="card">
+    <div class="hist-head"><h2>Stats</h2></div>
+    <div id="statsBox"></div>
+  </div>
+
+  <div class="card">
     <div class="hist-head">
       <h2>History</h2>
       <button id="clearBtn" class="clear-btn">Clear all</button>
@@ -135,7 +149,8 @@
   <div class="card rules">
     <b>Scoring:</b> score = time in minutes (fractional, not rounded) + move count. Lower is better.<br>
     <b>Move counting</b> follows WCA FMC rules: face turns and wide turns (U, R2, Rw', etc.) count as 1 move each; slice moves (M, E, S) count as 2; cube rotations (x, y, z) don't count.<br>
-    <b>Scrambles</b> are random-state (Kociemba two-phase, via min2phase), wrapped as <span style="font-family:var(--mono)">R' U' F &lt;scramble&gt; F' U R</span>. Everything is saved locally in this browser; nothing leaves your device.
+    <b>Stats:</b> a single is one attempt's score; mean of 3 is a plain average; averages of 5, 12, 25, 50, 100 and N (all attempts) drop the best and worst 5% of attempts (rounded, at least 1 each) and average the rest. A DNF counts as the worst result, and any average or mean that still contains a DNF is DNF.<br>
+    <b>Scrambles</b> are random-state (Kociemba two-phase, via min2phase), wrapped as <span style="font-family:var(--mono)">R' U' F &lt;scramble&gt; R' U' F</span>. Everything is saved locally in this browser; nothing leaves your device.
   </div>
 
 </main>
@@ -1707,9 +1722,9 @@ function startScramble(){
   let inner;
   try{ inner = randomStateScramble(); }
   catch(err){ showResult(false, err.message); return; }
-  currentScramble = "R' U' F " + inner + " F' U R";
+  currentScramble = "R' U' F " + inner + " R' U' F";
   scrambleBox.innerHTML =
-    '<span class="wrap">R\' U\' F</span> ' + inner + ' <span class="wrap">F\' U R</span>';
+    '<span class="wrap">R\' U\' F</span> ' + inner + ' <span class="wrap">R\' U\' F</span>';
   resultBox.innerHTML = '';
   solutionInput.value = '';
   solutionInput.disabled = false;
@@ -1837,8 +1852,72 @@ function seq(label, value, vcls){
   return d;
 }
 
+const STAT_ROWS = [
+  {label:'Single', n:1, kind:'single'},
+  {label:'Mean of 3', n:3, kind:'mean'},
+  {label:'Average of 5', n:5, kind:'avg'},
+  {label:'Average of 12', n:12, kind:'avg'},
+  {label:'Average of 25', n:25, kind:'avg'},
+  {label:'Average of 50', n:50, kind:'avg'},
+  {label:'Average of 100', n:100, kind:'avg'},
+  {label:'Average of N', n:null, kind:'avg'},
+];
+
+// vals: scores, Infinity = DNF. Returns a number or Infinity.
+function statValue(vals, kind){
+  if(kind==='single') return vals[0];
+  if(kind==='mean'){
+    return vals.includes(Infinity) ? Infinity : vals.reduce((a,b)=>a+b,0)/vals.length;
+  }
+  const n = vals.length;
+  let k = Math.max(1, Math.round(n*0.05));
+  k = Math.min(k, Math.floor((n-1)/2)); // always keep at least one result
+  const kept = [...vals].sort((a,b)=>a-b).slice(k, n-k);
+  if(kept.includes(Infinity)) return Infinity;
+  return kept.reduce((a,b)=>a+b,0)/kept.length;
+}
+
+function renderStats(hist){
+  const chrono = hist.map(h => h.solved ? h.score : Infinity).reverse(); // oldest first
+  const total = chrono.length;
+  const box = document.getElementById('statsBox');
+  box.textContent = '';
+  const table = el('table','stats-table');
+  const thead = el('thead'); const hr = el('tr');
+  ['','Current','Best'].forEach(t => hr.appendChild(el('th','',t)));
+  thead.appendChild(hr); table.appendChild(thead);
+  const tbody = el('tbody');
+  const cell = (v) => {
+    if(v===null) return el('td','na','\u2014');
+    if(v===Infinity) return el('td','dnf','DNF');
+    return el('td','num', v.toFixed(2));
+  };
+  for(const row of STAT_ROWS){
+    const N = row.n===null ? total : row.n;
+    let cur = null, best = null;
+    if(total>0 && total>=N){
+      cur = statValue(chrono.slice(total-N), row.kind);
+      best = cur;
+      if(row.n!==null){
+        for(let i=N; i<=total; i++){
+          const v = statValue(chrono.slice(i-N, i), row.kind);
+          if(v<best) best = v;
+        }
+      }
+    }
+    const tr = el('tr');
+    tr.appendChild(el('td','', row.n===null ? 'Average of N (N = '+total+')' : row.label));
+    tr.appendChild(cell(cur));
+    tr.appendChild(cell(best));
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  box.appendChild(table);
+}
+
 function renderHistory(){
   const hist = loadHistory();
+  renderStats(hist);
   historyBox.textContent = '';
   if(hist.length===0){
     historyBox.appendChild(el('div','empty-hist','No attempts yet. Your solves will be saved here, even after closing the tab.'));
