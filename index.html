@@ -94,6 +94,9 @@
   .stats-table td.num{ font-family:var(--mono); font-size:15px; }
   .stats-table td.na{ color:var(--dim); }
   .stats-table td.dnf{ color:var(--bad); }
+  .stats-total{ font-size:14px; margin-bottom:10px; }
+  .stats-total .n{ font-family:var(--mono); font-size:18px; color:var(--accent); margin-left:6px; }
+  .stats-total .dim{ color:var(--dim); margin-left:8px; }
   .stats-note{ font-size:12px; color:var(--dim); margin-top:10px; }
 
   .rules{ font-size:14px; color:var(--dim); line-height:1.6; }
@@ -1882,6 +1885,12 @@ function renderStats(hist){
   const total = chrono.length;
   const box = document.getElementById('statsBox');
   box.textContent = '';
+  const dnfCount = hist.filter(h => !h.solved).length;
+  const totalLine = el('div','stats-total');
+  totalLine.appendChild(document.createTextNode('Total solves'));
+  totalLine.appendChild(el('span','n', String(total)));
+  if(dnfCount>0) totalLine.appendChild(el('span','dim', '(' + dnfCount + ' DNF)'));
+  box.appendChild(totalLine);
   const table = el('table','stats-table');
   const thead = el('thead'); const hr = el('tr');
   ['','Current','Best'].forEach(t => hr.appendChild(el('th','',t)));
